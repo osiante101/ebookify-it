@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="white">
-  <title>Offline EPUB Cleaner</title>
+  <title>Offline EPUB Cleaner — Mac Fix</title>
   <style>
     :root {
       color-scheme: light;
@@ -368,7 +368,7 @@
   <main class="shell">
     <header class="hero">
       <span class="badge">It only works for oceanofPDF watermarks for now. Others will come later, I'm lazy now</span>
-      <h1>EPUB Cleaner</h1>
+      <h1>EPUB Cleaner <small style="font-size:.28em;vertical-align:middle;letter-spacing:0">Mac Fix</small></h1>
       <p class="subtitle">Wanna remove those annoying watermarks?? Drop one or many EPUB files to remove it and download
         clean copies directly
         in your browser.</p>
@@ -783,15 +783,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
 
       function addDownload(output) {
-        const blob = new Blob([output.bytes], { type: 'application/epub+zip' });
+        // Use a generic binary MIME type for the download. Safari/macOS can
+        // otherwise identify an EPUB as its underlying ZIP container and save
+        // it with a .zip extension. The file contents remain a valid EPUB.
+        const filename = output.filename.toLowerCase().endsWith('.epub')
+          ? output.filename
+          : `${output.filename.replace(/\.zip$/i, '')}.epub`;
+        const blob = new Blob([output.bytes], { type: 'application/octet-stream' });
         const url = URL.createObjectURL(blob);
         activeUrls.push(url);
 
         const link = document.createElement('a');
         link.className = 'download';
         link.href = url;
-        link.download = output.filename;
-        link.textContent = `Download ${output.filename}`;
+        link.download = filename;
+        link.setAttribute('type', 'application/octet-stream');
+        link.textContent = `Download ${filename}`;
         downloadList.append(link);
       }
 
@@ -915,7 +922,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
         resultText.textContent = `Cleaned ${outputs.length} file${outputs.length === 1 ? '' : 's'}. Removed ${totals.blocks} branding block${totals.blocks === 1 ? '' : 's'} from ${totals.changed} internal file${totals.changed === 1 ? '' : 's'}, plus ${totals.markers} marker file${totals.markers === 1 ? '' : 's'}.${errors.length ? ` ${errors.length} file${errors.length === 1 ? '' : 's'} failed and are listed below.` : ''}`;
         resultPanel.hidden = false;
-        setStatus(outputs.length === 1 ? 'Finished. Download your cleaned EPUB below.' : 'Finished. Download each cleaned EPUB below—no ZIP required.', 'success');
+        setStatus(outputs.length === 1 ? 'Finished. Download your cleaned EPUB below.' : 'Finished. Download each cleaned EPUB below. Do not unzip them—open the .epub files in Books or Kobo.', 'success');
         progressWrap.hidden = true;
         cleanButton.disabled = false;
         clearButton.disabled = false;
