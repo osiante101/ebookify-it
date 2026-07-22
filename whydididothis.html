@@ -298,6 +298,23 @@
       box-shadow: 0 12px 30px rgba(158, 158, 158, 0.2);
     }
 
+    .download-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .download-list .download {
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    .error-list {
+      margin: 14px 0 0;
+      padding-left: 20px;
+      color: #9f2635;
+      line-height: 1.5;
+    }
+
     .footer {
       margin-top: 18px;
       text-align: center;
@@ -384,7 +401,8 @@
       <section id="resultPanel" class="result" hidden>
         <h3>Clean files ready</h3>
         <p id="resultText"></p>
-        <a id="downloadLink" class="download">Download cleaned file</a>
+        <div id="downloadList" class="download-list" aria-label="Cleaned EPUB downloads"></div>
+        <ul id="errorList" class="error-list" hidden></ul>
       </section>
     </section>
 
@@ -737,10 +755,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const progressWrap = document.getElementById('progressWrap');
       const resultPanel = document.getElementById('resultPanel');
       const resultText = document.getElementById('resultText');
-      const downloadLink = document.getElementById('downloadLink');
+      const downloadList = document.getElementById('downloadList');
+      const errorList = document.getElementById('errorList');
 
       let selectedFiles = [];
-      let activeUrl = null;
+      let activeUrls = [];
 
       function formatBytes(bytes) {
         if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -756,11 +775,24 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
       function resetDownload() {
         resultPanel.hidden = true;
-        downloadLink.removeAttribute('href');
-        if (activeUrl) {
-          URL.revokeObjectURL(activeUrl);
-          activeUrl = null;
-        }
+        downloadList.replaceChildren();
+        errorList.replaceChildren();
+        errorList.hidden = true;
+        for (const url of activeUrls) URL.revokeObjectURL(url);
+        activeUrls = [];
+      }
+
+      function addDownload(output) {
+        const blob = new Blob([output.bytes], { type: 'application/epub+zip' });
+        const url = URL.createObjectURL(blob);
+        activeUrls.push(url);
+
+        const link = document.createElement('a');
+        link.className = 'download';
+        link.href = url;
+        link.download = output.filename;
+        link.textContent = `Download ${output.filename}`;
+        downloadList.append(link);
       }
 
       function setProgress(value) {
@@ -832,20 +864,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         dropzone.classList.toggle('has-files', selectedFiles.length > 0);
       }
 
-      function uniqueName(name, used) {
-        const dot = name.toLowerCase().endsWith('.epub') ? name.length - 5 : name.lastIndexOf('.');
-        const stem = dot > 0 ? name.slice(0, dot) : name;
-        const suffix = dot > 0 ? name.slice(dot) : '';
-        let candidate = name;
-        let counter = 2;
-        while (used.has(candidate.toLowerCase())) {
-          candidate = `${stem}_${counter}${suffix}`;
-          counter += 1;
-        }
-        used.add(candidate.toLowerCase());
-        return candidate;
-      }
-
       async function cleanSelected() {
         if (!selectedFiles.length) return;
         resetDownload();
@@ -884,31 +902,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           return;
         }
 
-        let blob;
-        let filename;
-        if (outputs.length === 1 && errors.length === 0) {
-          blob = new Blob([outputs[0].bytes], { type: 'application/epub+zip' });
-          filename = outputs[0].filename;
-        } else {
-          const bundle = new JSZip();
-          const used = new Set();
-          for (const output of outputs) {
-            bundle.file(uniqueName(output.filename, used), output.bytes, { binary: true, compression: 'STORE' });
+        for (const output of outputs) addDownload(output);
+
+        if (errors.length) {
+          for (const message of errors) {
+            const item = document.createElement('li');
+            item.textContent = message;
+            errorList.append(item);
           }
-          if (errors.length) {
-            bundle.file('cleaning_errors.txt', `The following files could not be processed:\n\n${errors.join('\n')}\n`);
-          }
-          blob = await bundle.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-          filename = 'cleaned_epubs.zip';
+          errorList.hidden = false;
         }
 
-        activeUrl = URL.createObjectURL(blob);
-        downloadLink.href = activeUrl;
-        downloadLink.download = filename;
-        downloadLink.textContent = `Download`;
-        resultText.textContent = `Cleaned ${outputs.length} file${outputs.length === 1 ? '' : 's'}. Removed ${totals.blocks} branding block${totals.blocks === 1 ? '' : 's'} from ${totals.changed} internal file${totals.changed === 1 ? '' : 's'}, plus ${totals.markers} marker file${totals.markers === 1 ? '' : 's'}.${errors.length ? ` ${errors.length} file${errors.length === 1 ? '' : 's'} failed and are listed in the ZIP.` : ''}`;
+        resultText.textContent = `Cleaned ${outputs.length} file${outputs.length === 1 ? '' : 's'}. Removed ${totals.blocks} branding block${totals.blocks === 1 ? '' : 's'} from ${totals.changed} internal file${totals.changed === 1 ? '' : 's'}, plus ${totals.markers} marker file${totals.markers === 1 ? '' : 's'}.${errors.length ? ` ${errors.length} file${errors.length === 1 ? '' : 's'} failed and are listed below.` : ''}`;
         resultPanel.hidden = false;
-        setStatus('Finished. Use the download button below.', 'success');
+        setStatus(outputs.length === 1 ? 'Finished. Download your cleaned EPUB below.' : 'Finished. Download each cleaned EPUB below—no ZIP required.', 'success');
         progressWrap.hidden = true;
         cleanButton.disabled = false;
         clearButton.disabled = false;
@@ -953,7 +960,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       });
 
       window.addEventListener('beforeunload', () => {
-        if (activeUrl) URL.revokeObjectURL(activeUrl);
+        for (const url of activeUrls) URL.revokeObjectURL(url);
       });
 
       document.documentElement.dataset.appReady = 'true';
